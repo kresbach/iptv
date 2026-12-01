@@ -76,9 +76,7 @@ import kotlinx.coroutines.flow.map
 @Composable
 fun PlayerScreen(nav: Navigator, screen: Screen.Player) {
     val context = LocalContext.current
-    // Kommt der Sender aus der Vorschau, läuft er einfach weiter (keine neue Verbindung).
-    val adopted = remember { screen.items.getOrNull(screen.index)?.let { LivePreview.take(it.stableKey) } }
-    val engine = remember { adopted ?: PlaybackEngine(context.applicationContext) }
+    val engine = remember { PlaybackEngine(context.applicationContext) }
     val status by engine.status.collectAsState()
     val epg by Repository.epg.collectAsState()
     val favorites by Repository.favorites.collectAsState()
@@ -163,13 +161,6 @@ fun PlayerScreen(nav: Navigator, screen: Screen.Player) {
         if (playingIndex >= 0 && playingIndex != index) delay(450)
         if (playingIndex == index && engine.status.value.let { !it.failed }) return@LaunchedEffect
         val ch = items[index]
-        if (playingIndex < 0 && adopted != null && engine.currentKey == ch.stableKey && !engine.status.value.failed) {
-            // aus der Vorschau übernommen: läuft schon
-            playingIndex = index
-            Repository.playbackActive = true
-            Repository.addRecent(ch, null)
-            return@LaunchedEffect
-        }
         saveProgress()
         val start = if (playingIndex < 0) startPosition else Repository.progress.value[ch.stableKey]?.position ?: 0
         if (playingIndex >= 0 && playingIndex != index) previousIndex = playingIndex
@@ -431,7 +422,6 @@ fun PlayerScreen(nav: Navigator, screen: Screen.Player) {
             factory = { (engine.container.parent as? android.view.ViewGroup)?.removeView(engine.container); engine.container },
             modifier = Modifier.fillMaxSize(),
         )
-        if (adopted != null) LaunchedEffect(Unit) { awaitFrame(); engine.reattachSurface() }
 
         if (sleepWarning) {
             Column(

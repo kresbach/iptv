@@ -91,7 +91,6 @@ class TvSimulationTest {
         app.iptv.tv.data.Prefs.setGridSort(ContentKind.MOVIE, "default")
         app.iptv.tv.data.Prefs.liveStartFavorites = false
         app.iptv.tv.data.Prefs.onboardingDone = true
-        app.iptv.tv.data.Prefs.livePreview = false
         app.iptv.tv.data.Prefs.sportRow = true
         app.iptv.tv.data.Prefs.startLastChannel = false
         Repository.progress.value = mapOf(movies[4].stableKey to Progress(1_200_000, 5_400_000, now, movies[4]))
@@ -526,7 +525,7 @@ class TvSimulationTest {
         expect("API-Key")
         shot("76-untertitel")
         back()
-        down(10) // Google Drive (nach „Startseite & Bedienung“)
+        down(9) // Google Drive (nach „Startseite & Bedienung“)
         shot("74-einstellungen-unten")
         ok()
         expect("Google-Zugang einrichten")
@@ -609,24 +608,6 @@ class TvSimulationTest {
         settle(800)
         expect("Bundesliga")
         shot("94-sport-player")
-    }
-
-    @Test
-    fun vorschauInDerSenderliste() {
-        app.iptv.tv.data.Prefs.livePreview = true
-        val before = LivePreview.adoptions
-        start()
-        ok() // Live TV
-        right()
-        down(2)
-        settle(1500) // kurz stehen bleiben → Vorschau startet
-        expect("OK = Vollbild")
-        shot("95-live-vorschau")
-        ok() // Vollbild: Player übernimmt die laufende Vorschau
-        settle(800)
-        check(LivePreview.adoptions == before + 1) { "Vorschau wurde nicht übernommen" }
-        back()
-        expect("Alle Sender")
     }
 
     @Test

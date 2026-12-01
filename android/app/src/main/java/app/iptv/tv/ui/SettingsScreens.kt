@@ -187,9 +187,6 @@ private fun SettingsContent(nav: Navigator, memory: ScreenMemory) {
         SettingRow("Reihe „Sport jetzt live“", if (Prefs.sportRow) "An" else "Aus",
             "Nur Fußball (Bundesliga und Champions League zuerst) · OK auf ein späteres Spiel = Erinnerung",
             modifier = Modifier.rememberFocus(memory, "sportrow")) { Prefs.sportRow = !Prefs.sportRow }
-        SettingRow("Vorschau in der Senderliste", if (Prefs.livePreview) "An" else "Aus",
-            "Kurz auf einem Sender stehen bleiben = er läuft im kleinen Fenster; OK = Vollbild ohne neu zu laden",
-            modifier = Modifier.rememberFocus(memory, "preview")) { Prefs.livePreview = !Prefs.livePreview }
         SettingRow("Beim Öffnen letzten Sender abspielen", if (Prefs.startLastChannel) "An" else "Aus",
             "Wie ein normaler Fernseher: die App startet gleich mit dem zuletzt gesehenen Sender",
             modifier = Modifier.rememberFocus(memory, "startlast")) { Prefs.startLastChannel = !Prefs.startLastChannel }
