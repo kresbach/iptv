@@ -87,6 +87,7 @@ class TvSimulationTest {
         app.iptv.tv.data.Reminders.items.value = emptyList()
         Repository.newEpisodes.value = emptySet()
         Repository.episodeCounts = emptyMap()
+        Repository.upNext.value = emptyMap()
         MainActivity.pendingSearch.value = null
         app.iptv.tv.data.Prefs.setGridSort(ContentKind.MOVIE, "default")
         app.iptv.tv.data.Prefs.liveStartFavorites = false
@@ -629,5 +630,37 @@ class TvSimulationTest {
         press(android.view.KeyEvent.KEYCODE_PROG_BLUE)
         expect("Weiterschauen") // Startseite
         shot("97-farbtasten")
+    }
+
+    @Test
+    fun weiterschauenZeigtNaechsteFolge() {
+        Repository.upNext.value = emptyMap()
+        val show = Repository.content.value.shows.first { it.xtreamSeriesId == null }
+        val eps = show.episodes
+        val key = show.favoriteKey
+        // Folge 1 angefangen …
+        Repository.saveProgress(eps[0].channel, 600_000, 2_600_000, key)
+        check(Repository.continueWatching(Repository.progress.value).any { it.channel?.stableKey == eps[0].channel.stableKey })
+        // … und zu Ende geschaut
+        Repository.saveProgress(eps[0].channel, 2_590_000, 2_600_000, key)
+        val deadline = System.currentTimeMillis() + 5_000
+        while (Repository.upNext.value[key] == null && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        check(Repository.upNext.value[key]?.channel?.stableKey == eps[1].channel.stableKey) { "Nächste Folge nicht vorgemerkt: ${Repository.upNext.value}" }
+        val list = Repository.continueWatching(Repository.progress.value)
+        check(list.count { it.showKey == key } == 1 && list.first { it.showKey == key }.upNext) { "Weiterschauen: $list" }
+        start()
+        expect("Nächste Folge · ${eps[1].channel.name}")
+        shot("98-weiterschauen-naechste-folge")
+        // Folge 2 angefangen: sie ersetzt den Eintrag (weiterhin nur einer je Serie)
+        Repository.saveProgress(eps[1].channel, 60_000, 2_600_000, key)
+        val after = Repository.continueWatching(Repository.progress.value).filter { it.showKey == key }
+        check(after.size == 1 && !after[0].upNext && after[0].channel?.stableKey == eps[1].channel.stableKey) { "Nach Folge 2: $after" }
+        // Letzte Folge zu Ende → keine nächste Folge mehr
+        Repository.saveProgress(eps.last().channel, 2_590_000, 2_600_000, key, next = null)
+        Repository.saveProgress(eps.last().channel, 1, 1, key)
+        val until = System.currentTimeMillis() + 5_000
+        while (Repository.upNext.value.containsKey(key) && System.currentTimeMillis() < until) Thread.sleep(20)
+        check(!Repository.upNext.value.containsKey(key)) { "Nach der letzten Folge sollte nichts vorgemerkt sein" }
+        Repository.upNext.value = emptyMap()
     }
 }

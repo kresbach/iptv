@@ -177,9 +177,15 @@ fun AppRoot(onExit: () -> Unit) {
         if (!restoredState || !loaded) return@LaunchedEffect
         MainActivity.pendingOpen.value = null
         val p = Repository.progress.value[key]
-        val ch = (p?.channel ?: Repository.content.value.channel(key))
+        // auch „nächste Folge“ (noch ohne Fortschritt) vom Startbildschirm öffnen
+        val next = Repository.upNext.value.entries.firstOrNull { it.value.channel.stableKey == key }
+        val ch = p?.channel ?: next?.value?.channel ?: Repository.content.value.channel(key)
+        val showKey = p?.showKey ?: next?.key
         nav.home()
-        if (ch != null) nav.push(Screen.Player(listOf(ch), 0, p?.position ?: 0, p?.showKey))
+        if (ch != null) {
+            val (list, i) = if (showKey != null) Repository.episodeQueue(showKey, ch) else listOf(ch) to 0
+            nav.push(Screen.Player(list, i, p?.position ?: 0, showKey))
+        }
     }
 
     // Erinnerungen: kurz vor Beginn einer vorgemerkten Sendung einblenden.

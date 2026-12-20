@@ -45,7 +45,13 @@ data class Progress(
     val updated: Long,
     val channel: Channel? = null,
     val showKey: String? = null,
+    /** Nur für die Anzeige: nächste Folge einer Serie (noch nicht angefangen). */
+    @kotlinx.serialization.Transient val upNext: Boolean = false,
 )
+
+/** Nächste Folge einer Serie, nachdem die vorige zu Ende geschaut wurde (für „Weiterschauen“). */
+@Serializable
+data class UpNext(val channel: Channel, val updated: Long)
 
 /** Eintrag in „Zuletzt gesehen“. Bei Episoden zusätzlich der Schlüssel der Serie. */
 @Serializable
@@ -61,6 +67,8 @@ private data class UserDataFile(
     /** Bekannte Episodenzahl je gemerkter Serie (für „Neue Folgen“). */
     val episodeCounts: Map<String, Int> = emptyMap(),
     val newEpisodes: List<String> = emptyList(),
+    /** Nächste Folge je Serie (Schlüssel = Serie). */
+    val upNext: Map<String, UpNext> = emptyMap(),
 )
 
 /**
@@ -425,9 +433,49 @@ object Repository {
     }
 
     /** „Weiterschauen“: angefangene Filme/Episoden (mind. 30 s, noch nicht fertig), neueste zuerst. */
-    fun continueWatching(map: Map<String, Progress>): List<Progress> =
-        map.values.filter { it.channel != null && it.position >= 30_000 && it.position < it.duration * 0.95 }
-            .sortedByDescending { it.updated }
+    /** Nächste Folge je Serie (Schlüssel = Serie). */
+    val upNext = MutableStateFlow<Map<String, UpNext>>(emptyMap())
+
+    /**
+     * „Weiterschauen“: angefangene Filme und Folgen sowie die nächste Folge einer Serie, deren vorige
+     * zu Ende geschaut wurde. Je Serie nur ein Eintrag – der zuletzt aktuelle.
+     */
+    fun continueWatching(map: Map<String, Progress>, next: Map<String, UpNext> = upNext.value): List<Progress> {
+        val started = map.values.filter { it.channel != null && it.position >= 30_000 && it.position < it.duration * 0.95 }
+        val upcoming = next.map { (showKey, u) -> Progress(0, 0, u.updated, u.channel, showKey, upNext = true) }
+        val seen = HashSet<String>()
+        return (started + upcoming).sortedByDescending { it.updated }
+            .filter { p -> p.showKey == null || seen.add(p.showKey) }
+    }
+
+    /** Folgenliste der Serie ab [episode] (für automatisches Weiterspielen); sonst nur diese Folge. */
+    suspend fun episodeQueue(showKey: String, episode: Channel): Pair<List<Channel>, Int> {
+        val episodes = runCatching { content.value.show(showKey)?.let { seriesDetails(it).second } }.getOrNull().orEmpty()
+        val i = episodes.indexOfFirst { it.channel.stableKey == episode.stableKey }
+        return if (i >= 0) episodes.map { it.channel } to i else listOf(episode) to 0
+    }
+
+    /**
+     * Folge zu Ende geschaut: die nächste Folge der Serie (auch über die Staffel hinaus) für
+     * „Weiterschauen“ merken; [fallback] = nächste Folge aus der gerade gespielten Liste.
+     */
+    private fun rememberNextEpisode(finished: Channel, showKey: String, fallback: Channel?) {
+        scope.launch {
+            val next = runCatching {
+                val show = content.value.show(showKey)
+                val episodes = show?.let { seriesDetails(it).second }.orEmpty()
+                val i = episodes.indexOfFirst { it.channel.stableKey == finished.stableKey }
+                if (i >= 0) episodes.getOrNull(i + 1)?.channel else null
+            }.getOrNull() ?: fallback
+            val map = upNext.value.toMutableMap()
+            if (next == null) map.remove(showKey)
+            else map[showKey] = UpNext(next, System.currentTimeMillis())
+            upNext.value = map
+            // Fortschritt kurz neu setzen, damit auch der Google-TV-Startbildschirm aktualisiert wird
+            progress.value = progress.value.toMap()
+            saveUserData()
+        }
+    }
 
     /** Höchstens die 300 zuletzt geänderten Einträge behalten (wie iOS). */
     private fun trimProgress(map: Map<String, Progress>): Map<String, Progress> =
@@ -437,6 +485,7 @@ object Repository {
     fun clearHistory() {
         recents.value = emptyList()
         progress.value = emptyMap()
+        upNext.value = emptyMap()
         saveUserData()
     }
 
@@ -463,12 +512,24 @@ object Repository {
         return "series|${channel.category}|$title"
     }
 
-    fun saveProgress(channel: Channel, position: Long, duration: Long, showKey: String? = showKeyFor(channel)) {
+    /**
+     * @param next nächste Folge aus der gerade gespielten Liste (Ersatz, falls die Folgenliste der Serie
+     *   nicht verfügbar ist).
+     */
+    fun saveProgress(channel: Channel, position: Long, duration: Long, showKey: String? = showKeyFor(channel), next: Channel? = null) {
         val key = channel.stableKey
         if (duration <= 0) return
         val map = progress.value.toMutableMap()
+        val finished = position > duration * 0.95
+        // Serie: zu Ende geschaut → nächste Folge vormerken; angefangen → Vormerkung ist überholt.
+        // (einmal je Folge: danach ist ihr Fortschritt gelöscht; „position >= duration“ = Folge regulär beendet)
+        if (showKey != null && finished && (map.containsKey(key) || position >= duration)) {
+            rememberNextEpisode(channel, showKey, next)
+        } else if (showKey != null && position >= 30_000 && upNext.value[showKey]?.channel?.stableKey == channel.stableKey) {
+            upNext.value = upNext.value - showKey
+        }
         // Fast zu Ende geschaut: Fortschritt löschen.
-        if (position > duration * 0.95 || position < 10_000) map.remove(key)
+        if (finished || position < 10_000) map.remove(key)
         else map[key] = Progress(position, duration, System.currentTimeMillis(), channel, showKey)
         progress.value = trimProgress(map)
         saveUserData()
@@ -482,10 +543,11 @@ object Repository {
         favoriteChanges = data.favoriteChanges
         episodeCounts = data.episodeCounts
         newEpisodes.value = data.newEpisodes.toSet()
+        upNext.value = data.upNext
     }
 
     private fun saveUserData(notify: Boolean = true) {
-        val snapshot = UserDataFile(favorites.value.toList(), recents.value, progress.value, favoriteChanges, episodeCounts, newEpisodes.value.toList())
+        val snapshot = UserDataFile(favorites.value.toList(), recents.value, progress.value, favoriteChanges, episodeCounts, newEpisodes.value.toList(), upNext.value)
         val target = userDataFile
         scope.launch(serialIo) { write(target, UserDataFile.serializer(), snapshot) }
         // Abgleich bzw. Sicherung anstoßen
@@ -509,7 +571,7 @@ object Repository {
 
     /** Favoriten, Verlauf, Fortschritt sowie Kategorie- und Erinnerungs-Einstellungen. */
     fun backupSnapshot(): Backup {
-        val snapshot = UserDataFile(favorites.value.toList(), recents.value, progress.value, favoriteChanges, episodeCounts, newEpisodes.value.toList())
+        val snapshot = UserDataFile(favorites.value.toList(), recents.value, progress.value, favoriteChanges, episodeCounts, newEpisodes.value.toList(), upNext.value)
         val files = HashMap<String, String>()
         // direkt aus dem Speicher (die Datei wird im Hintergrund geschrieben)
         files[userDataFile.name] = json.encodeToString(UserDataFile.serializer(), snapshot)

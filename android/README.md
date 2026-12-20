@@ -109,6 +109,11 @@ für die Spracheingabe.
 - **VLC** (libVLC) für AVI, WMV, FLV, MPG usw. und automatisch als Ersatz, wenn ExoPlayer einen
   Film nicht dekodieren kann. Daher ist die APK rund 58 MB groß (nur ARM-Geräte, wie alle Google-TV-Fernseher).
 
+## Neu in Version 2.22
+
+- **„Weiterschauen“ mit nächster Folge:** Ist eine Folge zu Ende geschaut, erscheint die nächste Folge der Serie als „Nächste Folge · …“, auch über das Staffelende hinaus. Je Serie gibt es nur einen Eintrag: die angefangene oder die nächste Folge. Nach der letzten Folge verschwindet die Serie aus der Reihe.
+- Ein Klick startet die Folge mit der ganzen Folgenliste, danach geht es automatisch weiter. Auch der Google-TV-Startbildschirm zeigt die nächste Folge an.
+
 ## Neu in Version 2.21
 
 - **Vorschau in der Senderliste entfernt.** Sie führte am Fernseher zu Problemen und Abstürzen. Die Senderliste ist wieder wie vorher: OK startet den Sender im Vollbild.

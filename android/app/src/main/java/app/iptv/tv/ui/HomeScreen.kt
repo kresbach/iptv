@@ -35,6 +35,7 @@ import app.iptv.tv.data.LibraryContent
 import app.iptv.tv.data.Repository
 import app.iptv.tv.model.ContentKind
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun rememberNow(): Long {
@@ -131,7 +132,9 @@ private fun HomeContent(
     val active = Repository.activePlaylist
     val playlistCount = Repository.playlists.collectAsState().value.size
     val downloadCount = app.iptv.tv.data.Downloads.items.collectAsState().value.size
-    val continueList = remember(progress) { Repository.continueWatching(progress).take(20) }
+    val upNext by Repository.upNext.collectAsState()
+    val continueList = remember(progress, upNext) { Repository.continueWatching(progress, upNext).take(20) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val trendRows by app.iptv.tv.data.Trends.rows.collectAsState()
     val update by app.iptv.tv.data.AppUpdate.state.collectAsState()
     val newEpisodes by Repository.newEpisodes.collectAsState()
@@ -274,11 +277,19 @@ private fun HomeContent(
                 itemsIndexed(continueList, key = { i, _ -> "c-$i" }) { _, p ->
                     val ch = p.channel!!
                     PosterCard(
-                        title = ch.name,
+                        title = if (p.upNext) "Nächste Folge · ${ch.name}" else ch.name,
                         image = ch.logo ?: p.showKey?.let { content.show(it)?.poster },
                         initials = ch.initials,
-                        progress = p.position.toFloat() / p.duration,
-                        onClick = { nav.push(Screen.Player(listOf(ch), 0, p.position, p.showKey)) },
+                        progress = if (p.upNext || p.duration <= 0) null else p.position.toFloat() / p.duration,
+                        onClick = {
+                            // Serien: mit der ganzen Folgenliste starten, damit es danach automatisch weitergeht
+                            val key = p.showKey
+                            if (key == null) nav.push(Screen.Player(listOf(ch), 0, p.position, null))
+                            else scope.launch {
+                                val (list, i) = Repository.episodeQueue(key, ch)
+                                nav.push(Screen.Player(list, i, p.position, key))
+                            }
+                        },
                         onLongClick = {
                             val show = p.showKey?.let { content.show(it) }
                             if (show != null) nav.push(Screen.SeriesDetail(show))

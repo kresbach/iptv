@@ -111,7 +111,16 @@ fun PlayerScreen(nav: Navigator, screen: Screen.Player) {
     fun saveProgress() {
         if (playingIndex < 0) return
         val ch = items[playingIndex]
-        if (ch.kind != ContentKind.LIVE && !screen.archive) Repository.saveProgress(ch, engine.position, engine.duration, screen.showKey ?: Repository.showKeyFor(ch))
+        if (ch.kind != ContentKind.LIVE && !screen.archive) {
+            Repository.saveProgress(ch, engine.position, engine.duration, screen.showKey ?: Repository.showKeyFor(ch), next = items.getOrNull(playingIndex + 1))
+        }
+    }
+
+    /** Folge als fertig geschaut vermerken (merkt die nächste Folge für „Weiterschauen“). */
+    fun markFinished(i: Int) {
+        val ch = items.getOrNull(i) ?: return
+        if (ch.kind == ContentKind.LIVE || screen.archive) return
+        Repository.saveProgress(ch, 1, 1, screen.showKey ?: Repository.showKeyFor(ch), next = items.getOrNull(i + 1))
     }
 
     LaunchedEffect(index) { screen.memory.selection = index.toString() }
@@ -124,7 +133,7 @@ fun PlayerScreen(nav: Navigator, screen: Screen.Player) {
     fun playNextEpisode() {
         saveProgress()
         app.iptv.tv.data.Downloads.watched(items[index])
-        Repository.saveProgress(items[index], 0, 1)
+        markFinished(index)
         index++
         showInfo = true; infoTick++
     }
@@ -227,8 +236,8 @@ fun PlayerScreen(nav: Navigator, screen: Screen.Player) {
         if (status.ended) {
             saveProgress()
             if (!isLive && !screen.archive) app.iptv.tv.data.Downloads.watched(items[index])
+            markFinished(index)
             if (!isLive && index < items.lastIndex && !nextDismissed) {
-                Repository.saveProgress(items[index], 0, 1)
                 index++
             } else {
                 nav.back()

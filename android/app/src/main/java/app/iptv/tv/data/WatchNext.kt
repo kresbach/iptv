@@ -65,7 +65,10 @@ object WatchNext {
                 val show = p.showKey?.let { Repository.content.value.show(it) }
                 val builder = WatchNextProgram.Builder()
                     .setType(if (ch.kind == ContentKind.SERIES) TvContractCompat.PreviewPrograms.TYPE_TV_EPISODE else TvContractCompat.PreviewPrograms.TYPE_MOVIE)
-                    .setWatchNextType(TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE)
+                    .setWatchNextType(
+                        if (p.upNext) TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT
+                        else TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE,
+                    )
                     .setLastEngagementTimeUtcMillis(p.updated)
                     .setLastPlaybackPositionMillis(p.position.toInt())
                     .setDurationMillis(p.duration.toInt())
