@@ -1,14 +1,13 @@
 package app.iptv.tv.ui
 
 import android.graphics.Bitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
@@ -662,5 +661,34 @@ class TvSimulationTest {
         while (Repository.upNext.value.containsKey(key) && System.currentTimeMillis() < until) Thread.sleep(20)
         check(!Repository.upNext.value.containsKey(key)) { "Nach der letzten Folge sollte nichts vorgemerkt sein" }
         Repository.upNext.value = emptyMap()
+    }
+
+    @Test
+    fun weiterschauenEintragEntfernen() {
+        val movie = Repository.content.value.movies[4]
+        start()
+        expect("Weiterschauen")
+        down() // Kacheln → Weiterschauen
+        longOk()
+        expect("Aus „Weiterschauen“ entfernen")
+        // Knopf im Menü auslösen (die TV-Knöpfe reagieren auf „Klick“ über die Bedienungshilfen)
+        rule.onNode(
+            androidx.compose.ui.test.hasClickAction() and
+                androidx.compose.ui.test.hasAnyDescendant(androidx.compose.ui.test.hasText("Aus „Weiterschauen“ entfernen")),
+            useUnmergedTree = true,
+        ).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        settle()
+        check(rule.onAllNodesWithText("Weiterschauen").fetchSemanticsNodes().isEmpty()) { "Reihe „Weiterschauen“ ist noch da: menu=${see("Aus „Weiterschauen“ entfernen")} progress=${Repository.progress.value[movie.stableKey]}" }
+        shot("99b-weiterschauen-entfernt")
+        check(Repository.continueWatching(Repository.progress.value).none { it.channel?.stableKey == movie.stableKey })
+        // Fortschritt bleibt als „0“ erhalten (damit der Abgleich ihn nicht zurückholt)
+        check(Repository.progress.value[movie.stableKey]?.position == 0L) { "Fortschritt: ${Repository.progress.value[movie.stableKey]}" }
+
+        // Serie: entfernt auch die vorgemerkte nächste Folge
+        val show = Repository.content.value.shows.first { it.xtreamSeriesId == null }
+        Repository.upNext.value = mapOf(show.favoriteKey to app.iptv.tv.data.UpNext(show.episodes[1].channel, System.currentTimeMillis()))
+        val entry = Repository.continueWatching(Repository.progress.value).first { it.showKey == show.favoriteKey }
+        Repository.removeFromContinue(entry)
+        check(Repository.continueWatching(Repository.progress.value).none { it.showKey == show.favoriteKey })
     }
 }

@@ -24,8 +24,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -135,6 +137,8 @@ private fun HomeContent(
     val upNext by Repository.upNext.collectAsState()
     val continueList = remember(progress, upNext) { Repository.continueWatching(progress, upNext).take(20) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    /** Menü nach langem Drücken auf eine Kachel in „Weiterschauen“. */
+    var continueMenu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<app.iptv.tv.data.Progress?>(null) }
     val trendRows by app.iptv.tv.data.Trends.rows.collectAsState()
     val update by app.iptv.tv.data.AppUpdate.state.collectAsState()
     val newEpisodes by Repository.newEpisodes.collectAsState()
@@ -151,6 +155,24 @@ private fun HomeContent(
         val list = content.live.ifEmpty { listOf(ch) }
         val idx = list.indexOfFirst { it.stableKey == ch.stableKey }
         nav.push(if (idx >= 0) Screen.Player(list, idx) else Screen.Player(listOf(ch), 0))
+    }
+
+    continueMenu?.let { p ->
+        ContinueMenu(
+            p, content,
+            onRemove = {
+                Repository.removeFromContinue(p)
+                continueMenu = null
+                android.widget.Toast.makeText(context, "Aus „Weiterschauen“ entfernt", android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onDetails = {
+                continueMenu = null
+                val show = p.showKey?.let { content.show(it) }
+                if (show != null) nav.push(Screen.SeriesDetail(show))
+                else p.channel?.takeIf { it.kind == ContentKind.MOVIE }?.let { nav.push(Screen.MovieDetail(it)) }
+            },
+            onDismiss = { continueMenu = null },
+        )
     }
 
     val saved = memory.scroll["home"]
@@ -290,11 +312,7 @@ private fun HomeContent(
                                 nav.push(Screen.Player(list, i, p.position, key))
                             }
                         },
-                        onLongClick = {
-                            val show = p.showKey?.let { content.show(it) }
-                            if (show != null) nav.push(Screen.SeriesDetail(show))
-                            else if (ch.kind == ContentKind.MOVIE) nav.push(Screen.MovieDetail(ch))
-                        },
+                        onLongClick = { continueMenu = p },
                         modifier = Modifier.rememberFocus(memory, "cont-${ch.stableKey}"),
                     )
                 }
@@ -417,7 +435,7 @@ private fun HomeContent(
 
         item("hint") {
             Text(
-                "Tipp: OK lange drücken = Favorit hinzufügen/entfernen · bei „Weiterschauen“ = Details öffnen",
+                "Tipp: OK lange drücken = Favorit hinzufügen/entfernen · bei „Weiterschauen“ = entfernen oder Details öffnen",
                 modifier = Modifier.padding(start = 48.dp, top = 24.dp),
                 fontSize = 14.sp,
                 color = AppColors.TextSecondary,
@@ -447,6 +465,44 @@ private fun LazyListScope.homeRow(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 content = content,
             )
+        }
+    }
+}
+
+/** Kleines Menü für einen Eintrag in „Weiterschauen“ (langes Drücken auf OK). */
+@Composable
+private fun ContinueMenu(
+    p: app.iptv.tv.data.Progress,
+    content: LibraryContent,
+    onRemove: () -> Unit,
+    onDetails: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val ch = p.channel ?: return
+    val show = p.showKey?.let { content.show(it) }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.width(520.dp)
+                .background(AppColors.Surface, androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
+                .padding(28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(show?.title ?: ch.name, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+            if (show != null) Text(ch.name, fontSize = 15.sp, color = AppColors.TextSecondary)
+            Spacer(Modifier.height(4.dp))
+            AppButton(
+                "Aus „Weiterschauen“ entfernen", onRemove, icon = AppIcons.Delete,
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            )
+            if (show != null || ch.kind == ContentKind.MOVIE) {
+                AppButton(if (show != null) "Zur Serie" else "Details öffnen", onDetails, primary = false, modifier = Modifier.fillMaxWidth())
+            }
+            AppButton("Abbrechen", onDismiss, primary = false, modifier = Modifier.fillMaxWidth())
+        }
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            kotlinx.coroutines.android.awaitFrame()
+            runCatching { focus.requestFocus() }
         }
     }
 }

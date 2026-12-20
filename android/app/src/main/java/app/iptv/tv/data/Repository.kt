@@ -448,6 +448,23 @@ object Repository {
             .filter { p -> p.showKey == null || seen.add(p.showKey) }
     }
 
+    /**
+     * Aus „Weiterschauen“ entfernen. Bei Serien alle Einträge der Serie (angefangene und nächste Folge).
+     * Der Fortschritt wird auf 0 gesetzt statt gelöscht – sonst käme er beim Abgleich mit dem iPhone zurück.
+     */
+    fun removeFromContinue(entry: Progress) {
+        val now = System.currentTimeMillis()
+        val showKey = entry.showKey
+        val map = progress.value.toMutableMap()
+        for ((k, p) in map.entries.toList()) {
+            val sameItem = p.channel?.stableKey == entry.channel?.stableKey
+            if (sameItem || (showKey != null && p.showKey == showKey)) map[k] = p.copy(position = 0, updated = now)
+        }
+        progress.value = trimProgress(map)
+        if (showKey != null) upNext.value = upNext.value - showKey
+        saveUserData()
+    }
+
     /** Folgenliste der Serie ab [episode] (für automatisches Weiterspielen); sonst nur diese Folge. */
     suspend fun episodeQueue(showKey: String, episode: Channel): Pair<List<Channel>, Int> {
         val episodes = runCatching { content.value.show(showKey)?.let { seriesDetails(it).second } }.getOrNull().orEmpty()
